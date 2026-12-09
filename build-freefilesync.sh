@@ -14,6 +14,11 @@ fi
 # Usage:
 #   ./build-freefilesync.sh 14.10
 #   ./build-freefilesync.sh https://freefilesync.org/download/FreeFileSync_14.8_Source.zip
+#   ./build-freefilesync.sh 14.13 --pinned-deps    # use the pinned known-good deps
+#   ./build-freefilesync.sh 14.13 --print-deps     # show which deps a build would use
+#
+# By default the latest libssh2, curl and wxWidgets releases are resolved from
+# GitHub at build time (falling back to pinned versions when offline).
 #
 # The version-specific source patches below are applied automatically before
 # compiling; they are needed for building recent FreeFileSync releases
@@ -26,11 +31,18 @@ fi
 MAKE_JOBS=2
 
 #==============================================================================
-# DEPENDENCY VERSIONS - Update these to use newer versions
+# DEPENDENCY VERSIONS
 #==============================================================================
-LIBSSH2_VERSION="1.11.1" # https://libssh2.org/
-CURL_VERSION="8.23.0" # https://curl.se/download.html
-WXWIDGETS_VERSION="3.3.4" # https://wxwidgets.org/downloads/
+# Pinned known-good versions. They are only used when --pinned-deps is given,
+# or as a fallback when GitHub cannot be queried (offline / rate-limited).
+# By default the latest upstream GitHub releases are resolved at build time.
+LIBSSH2_VERSION_PINNED="1.11.1"     # https://github.com/libssh2/libssh2
+CURL_VERSION_PINNED="8.23.0"        # https://github.com/curl/curl
+WXWIDGETS_VERSION_PINNED="3.3.4"    # https://github.com/wxWidgets/wxWidgets
+
+LIBSSH2_VERSION="$LIBSSH2_VERSION_PINNED"
+CURL_VERSION="$CURL_VERSION_PINNED"
+WXWIDGETS_VERSION="$WXWIDGETS_VERSION_PINNED"
 # Note: FFS 14.6+ uses GTK3 with native dark mode support
 
 # Build library path for caching compiled dependencies (relative to script location)
@@ -85,6 +97,8 @@ INPUT="$1"
 INSTALL_SYSTEM=true   # Default: Install to system
 CLEANUP_TEMP=true     # Default: Clean up temp files, keep cache
 PREBUILT_ENABLED=true # Default: use prebuilt GitHub release when available
+LATEST_DEPS=true      # Default: resolve the latest dependency releases from GitHub
+PRINT_DEPS=false      # --print-deps: show resolved versions and exit
 
 # Detect if input is a version number or URL
 if [[ "$INPUT" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
@@ -170,6 +184,65 @@ download_and_validate() {
   return 1
 }
 
+# ---------------------------------------------------------------------------
+# Dependency version resolution
+# ---------------------------------------------------------------------------
+# Fetch the tag name of the latest GitHub release for a repository. Uses curl
+# or wget (whichever exists). Prints nothing on failure so callers fall back
+# to the pinned version.
+github_latest_tag() {
+  local repo="$1" json
+  if command -v curl >/dev/null 2>&1; then
+    json="$(curl -fsSL --max-time 15 "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
+  elif command -v wget >/dev/null 2>&1; then
+    json="$(wget -qO- --timeout=15 "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
+  else
+    return 1
+  fi
+  printf '%s\n' "$json" \
+    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    | head -n 1 || true
+}
+
+# Turn a release tag into a plain version number:
+#   libssh2-1.11.1 -> 1.11.1      curl-8_24_0 -> 8.24.0      v3.3.4 -> 3.3.4
+resolve_dependency_version() {
+  local repo="$1" prefix="$2" underscores="$3" tag version
+  tag="$(github_latest_tag "$repo")" || return 1
+  [ -n "$tag" ] || return 1
+  version="${tag#"$prefix"}"
+  if [ "$underscores" = yes ]; then
+    version="${version//_/.}"
+  fi
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  printf '%s\n' "$version"
+}
+
+# Resolve all dependency versions (unless --pinned-deps was given). Never
+# fails: unresolved dependencies keep their pinned version.
+resolve_dependencies() {
+  local latest
+  if [ "$LATEST_DEPS" != true ]; then
+    echo "Using pinned dependency versions."
+    return 0
+  fi
+  echo "Resolving latest dependency releases from GitHub..."
+
+  latest="$(resolve_dependency_version libssh2/libssh2 "libssh2-" no || true)"
+  if [ -n "$latest" ]; then LIBSSH2_VERSION="$latest"
+  else echo "  ⚠ libssh2: could not resolve latest release, keeping pinned ${LIBSSH2_VERSION}"; fi
+
+  latest="$(resolve_dependency_version curl/curl "curl-" yes || true)"
+  if [ -n "$latest" ]; then CURL_VERSION="$latest"
+  else echo "  ⚠ curl: could not resolve latest release, keeping pinned ${CURL_VERSION}"; fi
+
+  latest="$(resolve_dependency_version wxWidgets/wxWidgets "v" no || true)"
+  if [ -n "$latest" ]; then WXWIDGETS_VERSION="$latest"
+  else echo "  ⚠ wxWidgets: could not resolve latest release, keeping pinned ${WXWIDGETS_VERSION}"; fi
+
+  echo "Dependencies: libssh2=${LIBSSH2_VERSION} curl=${CURL_VERSION} wxWidgets=${WXWIDGETS_VERSION}"
+}
+
 # Parse options
 shift
 while [[ $# -gt 0 ]]; do
@@ -186,12 +259,30 @@ while [[ $# -gt 0 ]]; do
       PREBUILT_ENABLED=false
       shift
       ;;
+    --pinned-deps)
+      LATEST_DEPS=false
+      shift
+      ;;
+    --latest-deps)
+      LATEST_DEPS=true
+      shift
+      ;;
+    --print-deps)
+      PRINT_DEPS=true
+      shift
+      ;;
     *)
       echo "Unknown option: $1"
       exit 1
       ;;
   esac
 done
+
+# --print-deps: report the versions a build would use, then exit.
+if [ "$PRINT_DEPS" = true ]; then
+  resolve_dependencies
+  exit 0
+fi
 
 ## Step 1: Check if the version is valid
 if [ -z "$VERSION" ]; then
@@ -274,6 +365,9 @@ sudo apt-get install -y \
   unzip \
   pkg-config \
   libjpeg62
+
+# Resolve dependency versions now that wget/curl are installed.
+resolve_dependencies
 
 ## Step 4: Download the FreeFileSync source code (if not already cached)
 # Check if we have this version cached - if so, we don't need the source

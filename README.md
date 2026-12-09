@@ -13,6 +13,12 @@ compatibility patches.
 - **Dependency caching** — libssh2, curl, and wxWidgets are compiled once into
   `build-library/` and reused for every future FreeFileSync build, on this
   machine or on other devices you copy/sync `build-library/` to.
+- **Up-to-date dependencies** — by default the latest libssh2, curl and
+  wxWidgets releases are resolved from GitHub at build time, so a build
+  never lingers on outdated libraries. If GitHub is unreachable, the
+  pinned known-good versions are used instead. `--pinned-deps` forces the
+  pinned versions (reproducible builds), `--print-deps` shows what a build
+  would use.
 - **Version caching** — each built FreeFileSync version (binary + Resources)
   is cached and keyed against its exact dependency signature, so a stale
   cache can never be reused by accident.
@@ -42,6 +48,8 @@ installs everything needed and sets up `/opt/freefilesync` with a
 ./build-freefilesync.sh 14.13               # install prebuilt (or build from source)
 ./build-freefilesync.sh 14.13 --no-prebuilt # force a local source build
 ./build-freefilesync.sh 14.13 --no-install  # fetch/build into the cache only
+./build-freefilesync.sh 14.13 --print-deps  # show the dependency versions a build would use
+./build-freefilesync.sh 14.13 --pinned-deps # use the pinned known-good dependency versions
 ./build-freefilesync.sh <URL>               # build from a direct download link
 ```
 
@@ -112,4 +120,4 @@ visual proof. Releases are published only after this test passes.
   licenses and are unmodified except for the libssh2 compatibility
   patch included in the patchset.
 - To rebuild a cached dependency on a normal machine, delete it from
-  `build-library/`, e.g. `rm -rf build-library/aarch64-debian-13/curl/8.23.0`.
+  `build-library/`, e.g. `rm -rf build-library/aarch64-debian-13/curl/<version>`.
