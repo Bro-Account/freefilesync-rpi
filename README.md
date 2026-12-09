@@ -89,6 +89,12 @@ sudo ln -sf /opt/freefilesync/FreeFileSync_aarch64 /usr/local/bin/freefilesync
   from the *Actions* tab (leaving the version empty auto-detects the latest
   upstream release), or wait for the **daily scheduled check**, which builds
   and publishes every new upstream FreeFileSync release automatically.
+- The daily check also watches the **dependencies**: the build script resolves
+  the latest libssh2, curl and wxWidgets releases at build time, and the
+  release carries a `build-info.json` with the versions it was built against.
+  If one of them moved on, the release is rebuilt and updated automatically
+  (smoke-tested first, so a broken dependency update never replaces a working
+  release binary).
 - The workflow runs `./build-freefilesync.sh <version> --no-install` inside a
   `debian:13` container, so binaries match Raspberry Pi OS Trixie.
 - `build-library/` is cached between runs via `actions/cache` (keyed on the

@@ -37,7 +37,7 @@ MAKE_JOBS=2
 # or as a fallback when GitHub cannot be queried (offline / rate-limited).
 # By default the latest upstream GitHub releases are resolved at build time.
 LIBSSH2_VERSION_PINNED="1.11.1"     # https://github.com/libssh2/libssh2
-CURL_VERSION_PINNED="8.23.0"        # https://github.com/curl/curl
+CURL_VERSION_PINNED="8.24.0"        # https://github.com/curl/curl
 WXWIDGETS_VERSION_PINNED="3.3.4"    # https://github.com/wxWidgets/wxWidgets
 
 LIBSSH2_VERSION="$LIBSSH2_VERSION_PINNED"
@@ -191,9 +191,13 @@ download_and_validate() {
 # or wget (whichever exists). Prints nothing on failure so callers fall back
 # to the pinned version.
 github_latest_tag() {
-  local repo="$1" json
+  local repo="$1" json auth=()
+  # Use the workflow token when available (CI) to avoid rate limits.
+  if [ -n "${GH_TOKEN:-}" ]; then
+    auth=(-H "Authorization: Bearer ${GH_TOKEN}")
+  fi
   if command -v curl >/dev/null 2>&1; then
-    json="$(curl -fsSL --max-time 15 "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
+    json="$(curl -fsSL --max-time 15 "${auth[@]}" "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
   elif command -v wget >/dev/null 2>&1; then
     json="$(wget -qO- --timeout=15 "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
   else

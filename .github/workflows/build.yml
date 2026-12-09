@@ -16,6 +16,12 @@ on:
 permissions:
   contents: write
 
+# Never let two pipeline runs (e.g. a scheduled dependency refresh and a tag
+# push) update the same release or cache concurrently.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   version:
     name: Resolve version
@@ -24,6 +30,8 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       skip: ${{ steps.resolve.outputs.skip }}
     steps:
+      - uses: actions/checkout@v7
+
       - name: Resolve version
         id: resolve
         env:
@@ -47,19 +55,47 @@ jobs:
           fi
 
           # Auto-detection: the download page states the current version
-          # ("Download FreeFileSync <version>"). Skip when we already
-          # published a release for it here.
+          # ("Download FreeFileSync <version>").
           UPSTREAM="$(curl -fsSL https://freefilesync.org/download.php \
             | grep -oP 'Download FreeFileSync \K[0-9]+(\.[0-9]+)*' | head -n1)"
           if [ -z "$UPSTREAM" ]; then
             echo "Could not detect the current FreeFileSync version from the download page" >&2
             exit 1
           fi
-          if gh release view "v$UPSTREAM" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Upstream $UPSTREAM is already released here - nothing to do"
+
+          if ! gh release view "v$UPSTREAM" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "New upstream release detected: $UPSTREAM"
+            echo "version=$UPSTREAM" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The FFS version is already released, but the build script resolves
+          # the latest libssh2/curl/wxWidgets releases at build time. If a
+          # dependency moved on since the published binary was built, rebuild
+          # and update the existing release (the smoke test still gates it).
+          echo "Upstream $UPSTREAM is already released here - checking dependencies"
+          LATEST_DEPS="$(./build-freefilesync.sh "$UPSTREAM" --print-deps \
+            | sed -n 's/^Dependencies: //p' | tr ' ' ',')"
+          if [ -z "$LATEST_DEPS" ]; then
+            echo "Could not resolve the latest dependency versions - nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PUBLISHED_DEPS=""
+          mkdir -p "${RUNNER_TEMP}/released"
+          if gh release download "v$UPSTREAM" --repo "$GITHUB_REPOSITORY" \
+               --pattern build-info.json --dir "${RUNNER_TEMP}/released" --clobber 2>/dev/null; then
+            PUBLISHED_DEPS="$(jq -r '"libssh2=\(.libssh2),curl=\(.curl),wxWidgets=\(.wxWidgets)"' \
+              "${RUNNER_TEMP}/released/build-info.json" 2>/dev/null || true)"
+          fi
+
+          if [ "$PUBLISHED_DEPS" = "$LATEST_DEPS" ]; then
+            echo "Dependencies unchanged ($LATEST_DEPS) - nothing to do"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
-            echo "New upstream release detected: $UPSTREAM"
+            echo "Dependency update detected: published [${PUBLISHED_DEPS:-none}] -> latest [$LATEST_DEPS]"
             echo "version=$UPSTREAM" >> "$GITHUB_OUTPUT"
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -72,6 +108,9 @@ jobs:
       image: debian:13
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # Lets the script query GitHub for the latest dependency releases
+      # without hitting unauthenticated rate limits.
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       # Packages the FreeFileSync build script does not install itself and
@@ -134,6 +173,35 @@ jobs:
             --transform 's|^bin/||' \
             -C "$CACHE_DIR" bin Resources
 
+      # Machine-readable record of the dependency versions this artifact was
+      # built against. The scheduled check compares it with the latest
+      # releases and rebuilds the release when they differ.
+      - name: Record build info
+        run: |
+          CACHE_DIR="build-library/aarch64-debian-13/freefilesync/${VERSION}"
+          DEPS_FILE="${CACHE_DIR}/.deps"
+          if [ ! -s "$DEPS_FILE" ]; then
+            echo "Dependency signature not found: ${DEPS_FILE}" >&2
+            exit 1
+          fi
+          LIBSSH2="$(grep -o 'libssh2=[^,]*' "$DEPS_FILE" | cut -d= -f2)"
+          CURL="$(grep -o 'curl=[^,]*' "$DEPS_FILE" | cut -d= -f2)"
+          WXWIDGETS="$(grep -o 'wxWidgets=[^,]*' "$DEPS_FILE" | cut -d= -f2)"
+          if [ -z "$LIBSSH2" ] || [ -z "$CURL" ] || [ -z "$WXWIDGETS" ]; then
+            echo "Could not parse dependency signature: $(cat "$DEPS_FILE")" >&2
+            exit 1
+          fi
+          cat > build-info.json <<EOF
+          {
+            "version": "${VERSION}",
+            "libssh2": "${LIBSSH2}",
+            "curl": "${CURL}",
+            "wxWidgets": "${WXWIDGETS}",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          cat build-info.json
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -141,6 +209,7 @@ jobs:
           path: |
             FreeFileSync-${{ env.VERSION }}-linux-aarch64.tar.gz
             FreeFileSync-${{ env.VERSION }}-rpi-patches.diff
+            build-info.json
 
   smoke-test:
     name: Smoke test on clean Debian 13
@@ -200,6 +269,12 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Read build info
+        id: info
+        run: |
+          echo "deps=$(jq -r '"libssh2 \(.libssh2), curl \(.curl), wxWidgets \(.wxWidgets)"' dist/build-info.json)" >> "$GITHUB_OUTPUT"
+          echo "built=$(jq -r '.built_at' dist/build-info.json)" >> "$GITHUB_OUTPUT"
+
       - name: Attach to GitHub Release (tag & automatic builds)
         uses: softprops/action-gh-release@v3
         with:
@@ -207,6 +282,7 @@ jobs:
           files: |
             dist/FreeFileSync-${{ env.VERSION }}-linux-aarch64.tar.gz
             dist/FreeFileSync-${{ env.VERSION }}-rpi-patches.diff
+            dist/build-info.json
           body: |
             Prebuilt [FreeFileSync](https://freefilesync.org) ${{ env.VERSION }}
             for Raspberry Pi OS / Debian 13 (aarch64), built and smoke-tested
@@ -220,6 +296,8 @@ jobs:
             with that patchset applied (`patch -p1`).
 
             Statically linked third-party libraries: libssh2, curl, OpenSSL.
+            Versions: ${{ steps.info.outputs.deps }}
+            Built: ${{ steps.info.outputs.built }}
 
             ### Install (recommended: let the script do it)
 
