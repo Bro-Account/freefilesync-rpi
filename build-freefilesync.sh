@@ -40,6 +40,14 @@ LIBSSH2_VERSION_PINNED="1.11.1"     # https://github.com/libssh2/libssh2
 CURL_VERSION_PINNED="8.24.0"        # https://github.com/curl/curl
 WXWIDGETS_VERSION_PINNED="3.3.4"    # https://github.com/wxWidgets/wxWidgets
 
+# Upstream version series that resolution is allowed to follow. Several lines
+# are published in parallel (e.g. wxWidgets 3.2 stable vs 3.3 development, with
+# 3.2 occasionally being the newest by date), so "latest release" alone is not
+# good enough. Bump a series deliberately to move to a new line.
+LIBSSH2_SERIES="1"
+CURL_SERIES="8"
+WXWIDGETS_SERIES="3.3"
+
 LIBSSH2_VERSION="$LIBSSH2_VERSION_PINNED"
 CURL_VERSION="$CURL_VERSION_PINNED"
 WXWIDGETS_VERSION="$WXWIDGETS_VERSION_PINNED"
@@ -187,39 +195,49 @@ download_and_validate() {
 # ---------------------------------------------------------------------------
 # Dependency version resolution
 # ---------------------------------------------------------------------------
-# Fetch the tag name of the latest GitHub release for a repository. Uses curl
+# Fetch all release tag names of a GitHub repository (newest first). Uses curl
 # or wget (whichever exists). Prints nothing on failure so callers fall back
 # to the pinned version.
-github_latest_tag() {
+github_release_tags() {
   local repo="$1" json auth=()
   # Use the workflow token when available (CI) to avoid rate limits.
   if [ -n "${GH_TOKEN:-}" ]; then
     auth=(-H "Authorization: Bearer ${GH_TOKEN}")
   fi
   if command -v curl >/dev/null 2>&1; then
-    json="$(curl -fsSL --max-time 15 "${auth[@]}" "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
+    json="$(curl -fsSL --max-time 15 "${auth[@]}" "https://api.github.com/repos/${repo}/releases?per_page=100" 2>/dev/null)" || return 1
   elif command -v wget >/dev/null 2>&1; then
-    json="$(wget -qO- --timeout=15 "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)" || return 1
+    json="$(wget -qO- --timeout=15 "https://api.github.com/repos/${repo}/releases?per_page=100" 2>/dev/null)" || return 1
   else
     return 1
   fi
   printf '%s\n' "$json" \
     | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    | head -n 1 || true
+    || true
 }
 
-# Turn a release tag into a plain version number:
+# Turn release tags into a plain version number and keep only those in the
+# allowed series:
 #   libssh2-1.11.1 -> 1.11.1      curl-8_24_0 -> 8.24.0      v3.3.4 -> 3.3.4
+# The highest matching version wins (sort -V), not the most recently published.
 resolve_dependency_version() {
-  local repo="$1" prefix="$2" underscores="$3" tag version
-  tag="$(github_latest_tag "$repo")" || return 1
-  [ -n "$tag" ] || return 1
-  version="${tag#"$prefix"}"
-  if [ "$underscores" = yes ]; then
-    version="${version//_/.}"
-  fi
-  [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
-  printf '%s\n' "$version"
+  local repo="$1" prefix="$2" underscores="$3" series="$4"
+  local tag version matching=""
+  while IFS= read -r tag; do
+    [ -n "$tag" ] || continue
+    version="${tag#"$prefix"}"
+    if [ "$underscores" = yes ]; then
+      version="${version//_/.}"
+    fi
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || continue
+    case "$version" in
+      "$series"|"$series".*) ;;
+      *) continue ;;
+    esac
+    matching="${matching}${version}"$'\n'
+  done < <(github_release_tags "$repo")
+  [ -n "$matching" ] || return 1
+  printf '%s' "$matching" | sort -V | tail -n 1
 }
 
 # Resolve all dependency versions (unless --pinned-deps was given). Never
@@ -232,17 +250,17 @@ resolve_dependencies() {
   fi
   echo "Resolving latest dependency releases from GitHub..."
 
-  latest="$(resolve_dependency_version libssh2/libssh2 "libssh2-" no || true)"
+  latest="$(resolve_dependency_version libssh2/libssh2 "libssh2-" no "$LIBSSH2_SERIES" || true)"
   if [ -n "$latest" ]; then LIBSSH2_VERSION="$latest"
-  else echo "  ⚠ libssh2: could not resolve latest release, keeping pinned ${LIBSSH2_VERSION}"; fi
+  else echo "  ⚠ libssh2: could not resolve a ${LIBSSH2_SERIES}.x release, keeping pinned ${LIBSSH2_VERSION}"; fi
 
-  latest="$(resolve_dependency_version curl/curl "curl-" yes || true)"
+  latest="$(resolve_dependency_version curl/curl "curl-" yes "$CURL_SERIES" || true)"
   if [ -n "$latest" ]; then CURL_VERSION="$latest"
-  else echo "  ⚠ curl: could not resolve latest release, keeping pinned ${CURL_VERSION}"; fi
+  else echo "  ⚠ curl: could not resolve a ${CURL_SERIES}.x release, keeping pinned ${CURL_VERSION}"; fi
 
-  latest="$(resolve_dependency_version wxWidgets/wxWidgets "v" no || true)"
+  latest="$(resolve_dependency_version wxWidgets/wxWidgets "v" no "$WXWIDGETS_SERIES" || true)"
   if [ -n "$latest" ]; then WXWIDGETS_VERSION="$latest"
-  else echo "  ⚠ wxWidgets: could not resolve latest release, keeping pinned ${WXWIDGETS_VERSION}"; fi
+  else echo "  ⚠ wxWidgets: could not resolve a ${WXWIDGETS_SERIES}.x release, keeping pinned ${WXWIDGETS_VERSION}"; fi
 
   echo "Dependencies: libssh2=${LIBSSH2_VERSION} curl=${CURL_VERSION} wxWidgets=${WXWIDGETS_VERSION}"
 }
