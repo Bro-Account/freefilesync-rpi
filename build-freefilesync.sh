@@ -46,7 +46,7 @@ WXWIDGETS_VERSION_PINNED="3.3.4"    # https://github.com/wxWidgets/wxWidgets
 # good enough. Bump a series deliberately to move to a new line.
 LIBSSH2_SERIES="1"
 CURL_SERIES="8"
-WXWIDGETS_SERIES="3.3"
+WXWIDGETS_SERIES="3.4"
 
 LIBSSH2_VERSION="$LIBSSH2_VERSION_PINNED"
 CURL_VERSION="$CURL_VERSION_PINNED"
