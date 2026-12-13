@@ -38,7 +38,7 @@ MAKE_JOBS=2
 # By default the latest upstream GitHub releases are resolved at build time.
 LIBSSH2_VERSION_PINNED="1.11.1"     # https://github.com/libssh2/libssh2
 CURL_VERSION_PINNED="8.24.0"        # https://github.com/curl/curl
-WXWIDGETS_VERSION_PINNED="3.3.4"    # https://github.com/wxWidgets/wxWidgets
+WXWIDGETS_VERSION_PINNED="3.4.0"    # https://github.com/wxWidgets/wxWidgets
 
 # Upstream version series that resolution is allowed to follow. Several lines
 # are published in parallel (e.g. wxWidgets 3.2 stable vs 3.3 development, with

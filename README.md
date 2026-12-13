@@ -16,7 +16,7 @@ compatibility patches.
 - **Up-to-date dependencies** — by default the latest libssh2, curl and
   wxWidgets releases are resolved from GitHub at build time, so a build
   never lingers on outdated libraries. Only the supported version series are
-  followed (`LIBSSH2_SERIES=1`, `CURL_SERIES=8`, `WXWIDGETS_SERIES=3.3` at the
+  followed (`LIBSSH2_SERIES=1`, `CURL_SERIES=8`, `WXWIDGETS_SERIES=3.4` at the
   top of the script) — important for wxWidgets, where the 3.2 stable and 3.3
   development lines are published in parallel and 3.2 is occasionally the
   newest by date even though the script requires 3.3. If GitHub is
