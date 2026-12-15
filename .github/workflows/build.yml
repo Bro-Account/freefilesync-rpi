@@ -75,7 +75,7 @@ jobs:
           # dependency moved on since the published binary was built, rebuild
           # and update the existing release (the smoke test still gates it).
           echo "Upstream $UPSTREAM is already released here - checking dependencies"
-          LATEST_DEPS="$(./build-freefilesync.sh "$UPSTREAM" --print-deps \
+          LATEST_DEPS="$(./update-freefilesync.sh "$UPSTREAM" --print-deps \
             | sed -n 's/^Dependencies: //p' | tr ' ' ',')"
           if [ -z "$LATEST_DEPS" ]; then
             echo "Could not resolve the latest dependency versions - nothing to do"
@@ -132,11 +132,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: build-library
-          key: ffs-build-${{ hashFiles('build-freefilesync.sh') }}
-          restore-keys: ffs-build-
+          key: ffs-update-${{ hashFiles('update-freefilesync.sh') }}
+          # ffs-build- keeps the caches created before the script rename warm.
+          restore-keys: |
+            ffs-update-
+            ffs-build-
 
       - name: Build FreeFileSync ${{ env.VERSION }}
-        run: ./build-freefilesync.sh "${VERSION}" --no-install --no-prebuilt
+        run: ./update-freefilesync.sh "${VERSION}" --no-install --no-prebuilt
 
       # GPLv3 compliance: the release must ship the patchset the binaries
       # were built from. The script records it into the build-library cache.
@@ -159,7 +162,7 @@ jobs:
         continue-on-error: true
         with:
           path: build-library
-          key: ffs-build-${{ hashFiles('build-freefilesync.sh') }}
+          key: ffs-update-${{ hashFiles('update-freefilesync.sh') }}
 
       - name: Package build
         run: |
@@ -301,7 +304,7 @@ jobs:
 
             ### Install (recommended: let the script do it)
 
-                ./build-freefilesync.sh ${{ env.VERSION }}
+                ./update-freefilesync.sh ${{ env.VERSION }}
 
             ### Manual install
 

@@ -12,10 +12,10 @@ fi
 # Dynamically fetches the version based on the provided version number or download link
 #
 # Usage:
-#   ./build-freefilesync.sh 14.10
-#   ./build-freefilesync.sh https://freefilesync.org/download/FreeFileSync_14.8_Source.zip
-#   ./build-freefilesync.sh 14.13 --pinned-deps    # use the pinned known-good deps
-#   ./build-freefilesync.sh 14.13 --print-deps     # show which deps a build would use
+#   ./update-freefilesync.sh 14.10
+#   ./update-freefilesync.sh https://freefilesync.org/download/FreeFileSync_14.8_Source.zip
+#   ./update-freefilesync.sh 14.13 --pinned-deps    # use the pinned known-good deps
+#   ./update-freefilesync.sh 14.13 --print-deps     # show which deps a build would use
 #
 # By default the latest libssh2, curl and wxWidgets releases are resolved from
 # GitHub at build time (falling back to pinned versions when offline).
@@ -59,7 +59,7 @@ WXWIDGETS_VERSION="$WXWIDGETS_VERSION_PINNED"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Prevent simultaneous builds from modifying the same working directory/cache.
-LOCK_FILE="${SCRIPT_DIR}/.build-freefilesync.lock"
+LOCK_FILE="${SCRIPT_DIR}/.update-freefilesync.lock"
 
 if ! command -v flock >/dev/null 2>&1; then
   echo "Error: flock is required but was not found"
@@ -70,7 +70,7 @@ fi
 exec 9>"$LOCK_FILE"
 
 if ! flock -n 9; then
-  echo "Error: another build-freefilesync.sh process is already running."
+  echo "Error: another update-freefilesync.sh process is already running."
   echo "Lock file: $LOCK_FILE"
   exit 1
 fi

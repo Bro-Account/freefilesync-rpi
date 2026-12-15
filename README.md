@@ -1,4 +1,4 @@
-# build-freefilesync.sh
+# update-freefilesync.sh
 
 Build [FreeFileSync](https://freefilesync.org) from source on Raspberry Pi OS
 / Debian 13 (64-bit ARM) — with smart caching so the heavy dependencies are
@@ -49,12 +49,12 @@ installs everything needed and sets up `/opt/freefilesync` with a
 `freefilesync` symlink in `/usr/local/bin` and a desktop entry.
 
 ```sh
-./build-freefilesync.sh 14.13               # install prebuilt (or build from source)
-./build-freefilesync.sh 14.13 --no-prebuilt # force a local source build
-./build-freefilesync.sh 14.13 --no-install  # fetch/build into the cache only
-./build-freefilesync.sh 14.13 --print-deps  # show the dependency versions a build would use
-./build-freefilesync.sh 14.13 --pinned-deps # use the pinned known-good dependency versions
-./build-freefilesync.sh <URL>               # build from a direct download link
+./update-freefilesync.sh 14.13               # install prebuilt (or build from source)
+./update-freefilesync.sh 14.13 --no-prebuilt # force a local source build
+./update-freefilesync.sh 14.13 --no-install  # fetch/build into the cache only
+./update-freefilesync.sh 14.13 --print-deps  # show the dependency versions a build would use
+./update-freefilesync.sh 14.13 --pinned-deps # use the pinned known-good dependency versions
+./update-freefilesync.sh <URL>               # build from a direct download link
 ```
 
 The script installs its build dependencies via `apt`, compiles libssh2 →
@@ -69,7 +69,7 @@ builds reuse the cached dependencies and finish much faster.
 This repository builds FreeFileSync automatically for **Raspberry Pi OS /
 Debian 13 (aarch64)** via GitHub Actions (Debian 13 container on an ARM64
 runner), and the script consumes these builds directly:
-`./build-freefilesync.sh <version>` downloads the matching release, seeds the
+`./update-freefilesync.sh <version>` downloads the matching release, seeds the
 local cache, and installs it with the usual desktop-entry setup.
 
 The released binary links **libssh2 and curl statically** (and wxWidgets was
@@ -99,7 +99,7 @@ sudo ln -sf /opt/freefilesync/FreeFileSync_aarch64 /usr/local/bin/freefilesync
   If one of them moved on, the release is rebuilt and updated automatically
   (smoke-tested first, so a broken dependency update never replaces a working
   release binary).
-- The workflow runs `./build-freefilesync.sh <version> --no-install` inside a
+- The workflow runs `./update-freefilesync.sh <version> --no-install` inside a
   `debian:13` container, so binaries match Raspberry Pi OS Trixie.
 - `build-library/` is cached between runs via `actions/cache` (keyed on the
   script hash, so dependency changes invalidate it).
