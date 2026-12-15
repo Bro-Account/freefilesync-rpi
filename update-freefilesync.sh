@@ -450,7 +450,7 @@ DEPS_FILE="${FFS_CACHE_DIR}/.deps"
 # Increase PATCHSET_REVISION whenever one of the FreeFileSync source patches
 # below is added, removed, or materially changed.
 CACHE_FORMAT="4"
-PATCHSET_REVISION="14.13-rpi-compat-5"
+PATCHSET_REVISION="14.13-rpi-compat-6"
 
 CURRENT_DEPS="cacheFormat=${CACHE_FORMAT},patchset=${PATCHSET_REVISION},arch=${ARCH},os=${OS_CACHE_ID},libssh2=${LIBSSH2_VERSION},curl=${CURL_VERSION},wxWidgets=${WXWIDGETS_VERSION}"
 
@@ -1198,6 +1198,61 @@ for name in sys.argv[1:]:
         print(f"  - Preprocessor directive already correct in {path}")
     else:
         sys.exit(f"Error: expected directive not found in {path}; refusing to guess")
+PY
+  fi
+
+  # Don't show a "Failed to load image" error for Animal.dat: that file ships
+  # only with the Donation Edition, not with open-source builds.
+  SMALL_DLGS_FILE="${FFS_SOURCE_DIR}/ui/small_dlgs.cpp"
+  if [ -f "$SMALL_DLGS_FILE" ]; then
+    python3 - "$SMALL_DLGS_FILE" <<'PY' || exit 1
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+
+include_old = "#include <wx/wupdlock.h>\n"
+include_new = "#include <wx/wupdlock.h>\n#include <wx/filefn.h>\n"
+
+load_old = '''    wxImage animalImg(utfTo<wxString>(appendPath(getResourceDirPath(), Zstr("Animal.dat"))), wxBITMAP_TYPE_JPEG);
+    convertToVanillaImage(animalImg);
+    assert(animalImg.IsOk());'''
+
+load_new = '''    // Animal.dat ships only with the Donation Edition: load it only when it
+    // exists instead of showing a "Failed to load image" error dialog.
+    const wxString animalFilePath = utfTo<wxString>(appendPath(getResourceDirPath(), Zstr("Animal.dat")));
+    wxImage animalImg;
+    if (wxFileExists(animalFilePath))
+    {
+        animalImg = wxImage(animalFilePath, wxBITMAP_TYPE_JPEG);
+        convertToVanillaImage(animalImg);
+    }'''
+
+use_old = '        setImage(*m_bitmapAnimalSmall, shrinkImage(animalImg, wxsizeToScreen(imageWidth), -1 /*maxHeight*/));'
+
+use_new = '''        if (animalImg.IsOk())
+        {
+            setImage(*m_bitmapAnimalSmall, shrinkImage(animalImg, wxsizeToScreen(imageWidth), -1 /*maxHeight*/));
+        }
+        else
+        {
+            m_bitmapAnimalSmall->Hide();
+        }'''
+
+if load_old in text:
+    if use_old not in text:
+        sys.exit(f"Error: animal bitmap usage not found in {path}; refusing to guess")
+    text = text.replace(load_old, load_new, 1)
+    text = text.replace(use_old, use_new, 1)
+    if include_new not in text:
+        text = text.replace(include_old, include_new, 1)
+    path.write_text(text)
+    print(f"  - Guarded Animal.dat loading in {path}")
+elif load_new in text:
+    print(f"  - Animal.dat loading already guarded in {path}")
+else:
+    print(f"  - Warning: Animal.dat loading code not found in {path}; skipping")
 PY
   fi
 
