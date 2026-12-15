@@ -554,6 +554,7 @@ if [ "$SKIP_BUILD" = false ]; then
   unzip -qo "$ZIP_NAME" -d "$EXTRACT_DIR" || { echo "Failed to extract the package"; exit 1; }
 fi
 
+if [ "$SKIP_BUILD" = false ]; then
 ## Step 6: Build libssh2 (with smart caching)
 echo ""
 echo "=========================================="
@@ -916,6 +917,7 @@ else
   touch "$WXWIDGETS_CACHE_DIR/.build_complete"
   echo "✓ Cached in ${WXWIDGETS_CACHE_DIR}"
 fi
+fi  # SKIP_BUILD guard: dependencies are only needed when compiling FreeFileSync
 
 cd "$WORKING_DIR" || exit 1
 
