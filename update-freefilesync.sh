@@ -12,6 +12,7 @@ fi
 # Dynamically fetches the version based on the provided version number or download link
 #
 # Usage:
+#   ./update-freefilesync.sh                   # latest release from our repo
 #   ./update-freefilesync.sh 14.10
 #   ./update-freefilesync.sh https://freefilesync.org/download/FreeFileSync_14.8_Source.zip
 #   ./update-freefilesync.sh 14.13 --pinned-deps    # use the pinned known-good deps
@@ -78,30 +79,44 @@ fi
 BUILD_LIBRARY_ROOT="${SCRIPT_DIR}/build-library"
 
 ## Step 0: Check for command-line argument
-if [ -z "$1" ]; then
-  echo "Usage: $0 <version_or_url> [options]"
-  echo "Examples:"
-  echo "  $0 14.6"
-  echo "  $0 https://freefilesync.org/download/FreeFileSync_14.6_Source.zip"
-  echo ""
-  echo "Default behavior:"
-  echo "  - Downloads the official prebuilt GitHub release when available"
-  echo "    (aarch64 + Debian 13+); otherwise compiles from source"
-  echo "  - Uses cached dependencies if available (build-library/)"
-  echo "  - Installs binary to /usr/local/bin with desktop entry"
-  echo "  - Cleans up temporary build files (keeps cache)"
-  echo ""
-  echo "Options:"
-  echo "  --no-install     Skip system installation"
-  echo "  --keep-temp      Keep temporary build files (extracted sources, downloads)"
-  echo "  --no-prebuilt    Ignore prebuilt GitHub releases, always compile"
-  echo ""
-  echo "Note: To rebuild a component, delete it from build-library/"
-  echo "      e.g., rm -rf build-library/aarch64-debian-13/curl/8.17.0-static"
-  exit 1
-fi
+case "${1:-}" in
+  -h|--help)
+    echo "Usage: $0 [version_or_url] [options]"
+    echo "Examples:"
+    echo "  $0                    # latest release from Bro-Account/freefilesync-rpi"
+    echo "  $0 14.6"
+    echo "  $0 https://freefilesync.org/download/FreeFileSync_14.6_Source.zip"
+    echo ""
+    echo "Default behavior:"
+    echo "  - Without a version: uses the latest release published in this"
+    echo "    repository (falls back to the current upstream release)"
+    echo "  - Downloads the official prebuilt GitHub release when available"
+    echo "    (aarch64 + Debian 13+); otherwise compiles from source"
+    echo "  - Uses cached dependencies if available (build-library/)"
+    echo "  - Installs binary to /usr/local/bin with desktop entry"
+    echo "  - Cleans up temporary build files (keeps cache)"
+    echo ""
+    echo "Options:"
+    echo "  --no-install     Skip system installation"
+    echo "  --keep-temp      Keep temporary build files (extracted sources, downloads)"
+    echo "  --no-prebuilt    Ignore prebuilt GitHub releases, always compile"
+    echo "  --pinned-deps    Use the pinned known-good dependency versions"
+    echo "  --latest-deps    Follow the latest dependency releases (default)"
+    echo "  --print-deps     Show the dependency versions a build would use and exit"
+    echo ""
+    echo "Note: To rebuild a component, delete it from build-library/"
+    echo "      e.g., rm -rf build-library/aarch64-debian-13/curl/8.17.0-static"
+    exit 0
+    ;;
+esac
 
-INPUT="$1"
+if [ -n "${1:-}" ] && [[ "$1" != -* ]]; then
+  INPUT="$1"
+  shift
+else
+  # No version given (or only options): resolved to the latest release below.
+  INPUT=""
+fi
 INSTALL_SYSTEM=true   # Default: Install to system
 CLEANUP_TEMP=true     # Default: Clean up temp files, keep cache
 PREBUILT_ENABLED=true # Default: use prebuilt GitHub release when available
@@ -265,8 +280,28 @@ resolve_dependencies() {
   echo "Dependencies: libssh2=${LIBSSH2_VERSION} curl=${CURL_VERSION} wxWidgets=${WXWIDGETS_VERSION}"
 }
 
+# Latest version to use when no version argument is given: prefer this
+# repository's latest published release (it ships a matching prebuilt
+# binary), fall back to the current upstream release from the download page.
+detect_latest_release_version() {
+  local tag version page=""
+  tag="$(github_release_tags Bro-Account/freefilesync-rpi | sed -n '1p' || true)"
+  version="${tag#v}"
+  if [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  if command -v curl >/dev/null 2>&1; then
+    page="$(curl -fsSL --max-time 20 https://freefilesync.org/download.php 2>/dev/null)" || page=""
+  elif command -v wget >/dev/null 2>&1; then
+    page="$(wget -qO- --timeout=20 https://freefilesync.org/download.php 2>/dev/null)" || page=""
+  fi
+  version="$(printf '%s\n' "$page" | sed -n 's/.*Download FreeFileSync \([0-9][0-9.]*\).*/\1/p' | sed -n '1p' || true)"
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  printf '%s\n' "$version"
+}
+
 # Parse options
-shift
 while [[ $# -gt 0 ]]; do
   case $1 in
     --no-install)
@@ -304,6 +339,21 @@ done
 if [ "$PRINT_DEPS" = true ]; then
   resolve_dependencies
   exit 0
+fi
+
+# No version given: prefer our latest release (matching prebuilt binary),
+# otherwise the current upstream release. In both cases the source URL is
+# derived from the version.
+if [ -z "$INPUT" ]; then
+  VERSION="$(detect_latest_release_version)" || {
+    echo "Could not detect the latest release version." >&2
+    echo "Pass a version explicitly, e.g.: $0 14.14" >&2
+    exit 1
+  }
+  DOWNLOAD_URL="https://freefilesync.org/download/FreeFileSync_${VERSION}_Source.zip"
+  echo "No version given - using latest release: ${VERSION}"
+  echo "Using URL: ${DOWNLOAD_URL}"
+  echo ""
 fi
 
 ## Step 1: Check if the version is valid

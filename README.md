@@ -49,6 +49,7 @@ installs everything needed and sets up `/opt/freefilesync` with a
 `freefilesync` symlink in `/usr/local/bin` and a desktop entry.
 
 ```sh
+./update-freefilesync.sh                    # latest release from this repo
 ./update-freefilesync.sh 14.13               # install prebuilt (or build from source)
 ./update-freefilesync.sh 14.13 --no-prebuilt # force a local source build
 ./update-freefilesync.sh 14.13 --no-install  # fetch/build into the cache only
@@ -56,6 +57,10 @@ installs everything needed and sets up `/opt/freefilesync` with a
 ./update-freefilesync.sh 14.13 --pinned-deps # use the pinned known-good dependency versions
 ./update-freefilesync.sh <URL>               # build from a direct download link
 ```
+
+Without a version, the script uses the latest release published in this
+repository (falling back to the current upstream release if this repository
+has none yet).
 
 The script installs its build dependencies via `apt`, compiles libssh2 →
 curl → wxWidgets → FreeFileSync, installs to `/opt/freefilesync` with a
