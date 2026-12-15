@@ -146,12 +146,14 @@ jobs:
       - name: Extract patchset evidence
         run: |
           ls -la build-library/aarch64-debian-13/patches/
-          PATCH_FILE="$(find build-library/aarch64-debian-13/patches \
-            -name "FreeFileSync-${VERSION}-rpi-patches-*.diff" | head -n1)"
+          # The cache may contain patchsets of older revisions for the same
+          # version - always take the most recently written one.
+          PATCH_FILE="$(ls -t build-library/aarch64-debian-13/patches/FreeFileSync-${VERSION}-rpi-patches-*.diff 2>/dev/null | head -n1 || true)"
           if [ -z "$PATCH_FILE" ] || [ ! -s "$PATCH_FILE" ]; then
             echo "Patchset diff not found — GPLv3 requires binaries to ship with their corresponding source" >&2
             exit 1
           fi
+          echo "Using patchset: $PATCH_FILE"
           cp "$PATCH_FILE" "FreeFileSync-${VERSION}-rpi-patches.diff"
 
       # Save even when a later step failed: the expensive build result must
@@ -278,6 +280,38 @@ jobs:
           echo "deps=$(jq -r '"libssh2 \(.libssh2), curl \(.curl), wxWidgets \(.wxWidgets)"' dist/build-info.json)" >> "$GITHUB_OUTPUT"
           echo "built=$(jq -r '.built_at' dist/build-info.json)" >> "$GITHUB_OUTPUT"
 
+      # Changelog section for this version, straight from upstream's source zip.
+      # Best effort: a missing changelog must never block a release.
+      - name: Fetch upstream changelog
+        run: |
+          CHANGELOG_FILE="changelog-${VERSION}.txt"
+          : > "$CHANGELOG_FILE"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --max-time 120 -o src.zip \
+                 "https://freefilesync.org/download/FreeFileSync_${VERSION}_Source.zip" \
+               && unzip -tq src.zip >/dev/null 2>&1; then
+              unzip -p src.zip Changelog.txt > full-changelog.txt
+              awk -v v="FreeFileSync ${VERSION} [" '
+                index($0, v) == 1 { found = 1 }
+                found && /^FreeFileSync [0-9]/ && index($0, v) != 1 { exit }
+                found { print }
+              ' full-changelog.txt > "$CHANGELOG_FILE"
+              break
+            fi
+            rm -f src.zip
+            echo "Source download failed (attempt ${attempt}/5), retrying..."
+            sleep 30
+          done
+          if [ ! -s "$CHANGELOG_FILE" ]; then
+            echo "(No upstream changelog could be fetched.)" > "$CHANGELOG_FILE"
+          fi
+          cat "$CHANGELOG_FILE"
+          {
+            echo "CHANGELOG<<EOF_CHANGELOG"
+            cat "$CHANGELOG_FILE"
+            echo "EOF_CHANGELOG"
+          } >> "$GITHUB_ENV"
+
       - name: Attach to GitHub Release (tag & automatic builds)
         uses: softprops/action-gh-release@v3
         with:
@@ -301,6 +335,10 @@ jobs:
             Statically linked third-party libraries: libssh2, curl, OpenSSL.
             Versions: ${{ steps.info.outputs.deps }}
             Built: ${{ steps.info.outputs.built }}
+
+            ### Upstream changelog
+
+            ${{ env.CHANGELOG }}
 
             ### Install (recommended: let the script do it)
 
